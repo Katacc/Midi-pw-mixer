@@ -125,6 +125,18 @@ public class AudioController {
         this.configRefreshCooldownMs = configRefreshCooldownMs;
     }
 
+    public long getLastConfigRefresh() {
+        synchronized (configLock) {
+            return lastConfigRefresh;
+        }
+    }
+
+    public void setLastConfigRefresh(long lastConfigRefresh) {
+        synchronized (configLock) {
+            this.lastConfigRefresh = lastConfigRefresh;
+        }
+    }
+
     public void changeVolume(MidiMessage msg) {
 
         byte[] message = msg.getMessage();
@@ -383,10 +395,22 @@ public class AudioController {
             int returnCode = process.waitFor(); // prevent process pile-up
             if (returnCode != 0) {
                 logger.error("wpctl exited with return code={}", returnCode);
+                refreshConfigWithCooldown();
             }
         } catch (IOException | InterruptedException e) {
             logger.error("Error setting volume: {}", e.getMessage());
             Thread.currentThread().interrupt();
+        }
+    }
+
+    public void refreshConfigWithCooldown() {
+        synchronized (configLock) {
+            if (System.currentTimeMillis() - lastConfigRefresh > configRefreshCooldownMs) {
+                logger.info("wpctl error encountered... refreshing config... throttling for {}ms", configRefreshCooldownMs);
+                getConfigUnsafe();
+            } else {
+                logger.debug("wpctl error encountered, but cooldown in effect. Skipping refresh.");
+            }
         }
     }
 
