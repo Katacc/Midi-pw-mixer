@@ -125,6 +125,18 @@ public class AudioController {
         this.configRefreshCooldownMs = configRefreshCooldownMs;
     }
 
+    public long getLastConfigRefresh() {
+        synchronized (configLock) {
+            return lastConfigRefresh;
+        }
+    }
+
+    public void setLastConfigRefresh(long lastConfigRefresh) {
+        synchronized (configLock) {
+            this.lastConfigRefresh = lastConfigRefresh;
+        }
+    }
+
     public void changeVolume(MidiMessage msg) {
 
         byte[] message = msg.getMessage();
@@ -165,7 +177,7 @@ public class AudioController {
                 else if (control == 44) action = "next";
                 else if (control == 46) action = "cycle";
             }
-            logger.info("Button {} pressed: action={}, offset={}", control, action, offset);
+            logger.trace("Button {} pressed: action={}, offset={}", control, action, offset);
             if ("mute".equalsIgnoreCase(action)) {
                 boolean currentState = controlMuteState.getOrDefault((int) control, false);
                 boolean newState = !currentState;
@@ -296,7 +308,7 @@ public class AudioController {
                     continue;
                 }
 
-                logger.debug("Applying volume update for control {}: {}", nextControl, volume);
+                logger.info("Applying volume update for control {}: {}", nextControl, volume);
                 applyVolumeToControl(nextControl, volume);
             }
         } finally {
@@ -383,10 +395,22 @@ public class AudioController {
             int returnCode = process.waitFor(); // prevent process pile-up
             if (returnCode != 0) {
                 logger.error("wpctl exited with return code={}", returnCode);
+                refreshConfigWithCooldown();
             }
         } catch (IOException | InterruptedException e) {
             logger.error("Error setting volume: {}", e.getMessage());
             Thread.currentThread().interrupt();
+        }
+    }
+
+    public void refreshConfigWithCooldown() {
+        synchronized (configLock) {
+            if (System.currentTimeMillis() - lastConfigRefresh > configRefreshCooldownMs) {
+                logger.info("wpctl error encountered... refreshing config... throttling for {}ms", configRefreshCooldownMs);
+                getConfigUnsafe();
+            } else {
+                logger.debug("wpctl error encountered, but cooldown in effect. Skipping refresh.");
+            }
         }
     }
 
@@ -674,7 +698,7 @@ public class AudioController {
 
     }
 
-    void syncButtonLedStates() {
+    public void syncButtonLedStates() {
         synchronized (configLock) {
             for (int control = 32; control <= 71; control++) {
                 String action = buttonActions.getOrDefault(control, "");
